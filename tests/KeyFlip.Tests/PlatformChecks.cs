@@ -10,6 +10,7 @@ using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Forms;
 using KeyFlip.Core;
+using Microsoft.Win32;
 
 namespace KeyFlip.Tests
 {
@@ -34,6 +35,8 @@ namespace KeyFlip.Tests
                     "real clipboard code in a private window station; the desktop clipboard was not touched.");
                 Section("UI Automation", CheckTextAccess,
                     "word and selection targets, selection requests, replacement checks, caret restoration, typed-word probes, control classification. No window took the focus.");
+                Section("Settings", CheckStartup,
+                    "default sign-in, checkbox, restart, opt-out and upgrade in a temporary registry key. No startup entry changed.");
             }
             if (layouts)
             {
@@ -527,20 +530,78 @@ new[] { "Ёжик", "~;br" }
 
         // ---- Settings window ----
 
-        /// Draws the settings window into a picture without showing it on screen, at the
-        /// display's scale (as the app does) or at 100%.
-        public static int RenderSettings(string path, bool scaled)
+        private static void CheckStartup()
+        {
+            string path = @"Software\KeyFlip.Tests." + Guid.NewGuid().ToString("N");
+            const string file = @"C:\My Apps\KeyFlip.exe";
+            StartupRegistration startup = new StartupRegistration(path, path, file);
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(path, RegistryKeyPermissionCheck.Default,
+                    RegistryOptions.Volatile))
+                {
+                    startup.Initialize();
+                    Expect.Equal(key.GetValue("KeyFlip"), LaunchCommand.AtLogin(file));
+                    Expect.Equal(key.GetValueKind("KeyFlip"), RegistryValueKind.String);
+                    WithSettings(startup, delegate(SettingsForm form)
+                    {
+                        CheckBox box = (CheckBox)form.Controls.Find("launchAtLogin", true)[0];
+                        Expect.True(box.Visible && box.Enabled && box.Checked, "sign-in unavailable or off by default");
+                        box.Checked = false;
+                        Expect.Equal(key.GetValue("KeyFlip"), null);
+                    });
+                    startup.Initialize();
+                    Expect.Equal(key.GetValue("KeyFlip"), null);
+                    WithSettings(startup, delegate(SettingsForm form)
+                    {
+                        CheckBox box = (CheckBox)form.Controls.Find("launchAtLogin", true)[0];
+                        Expect.True(!box.Checked, "sign-in enabled again after restart");
+                        box.Checked = true;
+                        Expect.Equal(key.GetValue("KeyFlip"), LaunchCommand.AtLogin(file));
+                    });
+                    startup.Initialize();
+                    WithSettings(startup, delegate(SettingsForm form)
+                    {
+                        CheckBox box = (CheckBox)form.Controls.Find("launchAtLogin", true)[0];
+                        Expect.True(box.Checked, "sign-in choice lost on reopen");
+                    });
+                    key.DeleteValue("KeyFlip");
+                    startup.Initialize();
+                    Expect.Equal(key.GetValue("KeyFlip"), null);
+
+                    // Simulate upgrading the previous version with and without a Run entry.
+                    key.DeleteValue("StartupInitialized");
+                    key.SetValue("HasOpened", "1");
+                    startup.Initialize();
+                    Expect.Equal(key.GetValue("KeyFlip"), null);
+                    key.DeleteValue("StartupInitialized");
+                    key.SetValue("KeyFlip", "\"" + file + "\"");
+                    startup.Initialize();
+                    Expect.Equal(key.GetValue("KeyFlip"), LaunchCommand.AtLogin(file));
+                    key.DeleteValue("StartupInitialized");
+                    const string other = "\"D:\\KeyFlip.exe\"";
+                    key.SetValue("KeyFlip", other);
+                    startup.Initialize();
+                    startup.Enabled = false;
+                    Expect.Equal(key.GetValue("KeyFlip"), other);
+                }
+            }
+            finally
+            {
+                Registry.CurrentUser.DeleteSubKey(path, false);
+            }
+        }
+
+        private static void WithSettings(StartupRegistration startup, Action<SettingsForm> check)
         {
             Exception failure = null;
-            // The app declares this in its manifest.
-            if (scaled) SetProcessDPIAware();
             Thread thread = new Thread(delegate()
             {
                 try
                 {
                     Application.EnableVisualStyles();
                     Engine engine = new Engine(new Layouts(false));
-                    using (SettingsForm form = new SettingsForm(engine, delegate { }))
+                    using (SettingsForm form = new SettingsForm(engine, delegate { }, startup))
                     {
                         form.ShowInactive = true;
                         form.ShowInTaskbar = false;
@@ -548,11 +609,7 @@ new[] { "Ёжик", "~;br" }
                         form.Location = new Point(-30000, -30000);
                         form.Show();
                         Application.DoEvents();
-                        using (Bitmap bitmap = new Bitmap(form.Width, form.Height))
-                        {
-                            form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height));
-                            bitmap.Save(path, ImageFormat.Png);
-                        }
+                        check(form);
                         form.Close();
                     }
                 }
@@ -564,7 +621,27 @@ new[] { "Ёжик", "~;br" }
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             thread.Join();
-            if (failure != null)
+            if (failure != null) throw new InvalidOperationException("Settings window check failed.", failure);
+        }
+
+        /// Draws the settings window into a picture without showing it on screen, at the
+        /// display's scale (as the app does) or at 100%.
+        public static int RenderSettings(string path, bool scaled)
+        {
+            // The app declares this in its manifest.
+            if (scaled) SetProcessDPIAware();
+            try
+            {
+                WithSettings(Settings.Startup, delegate(SettingsForm form)
+                {
+                    using (Bitmap bitmap = new Bitmap(form.Width, form.Height))
+                    {
+                        form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height));
+                        bitmap.Save(path, ImageFormat.Png);
+                    }
+                });
+            }
+            catch (Exception failure)
             {
                 Console.WriteLine("FAIL " + failure);
                 return 1;

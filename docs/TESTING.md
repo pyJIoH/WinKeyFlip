@@ -4,10 +4,11 @@
 
 ### Core scenarios
 
-Run `scripts\test.cmd` from the repository root. The standalone runner contains **81 scenarios** and exits with status 1 if any assertion fails. It needs no desktop session.
+Run `scripts\test.cmd` from the repository root. The standalone runner contains **84 scenarios** and exits with status 1 if any assertion fails. It needs no desktop session.
 
 | Area | Covered cases |
 | --- | --- |
+| Launch | Manual and background starts, explicit Settings, quit and diagnostics, quoted executable paths, default sign-in, upgrades with sign-in on or off, and other copies |
 | Caps Lock as the layout switch | A press switches; auto-repeat and the release are swallowed; a long press is reported once, by auto-repeat or by the release; modifiers and the setting; a lost release; clock wrap-around |
 | Mac shortcuts | A simulated keyboard and system, which notes what an application would receive and counts what must never happen (a menu opened by a lone Alt, the Start menu opened by a lone Windows key, the input language changed by Ctrl+Shift or Alt+Shift alone, a modifier left down). The general rule and its order of keys; overlapping keys and auto-repeat; lone modifiers and what the tap detector is told; text navigation and deletion; Alt+Tab and the task switcher's arrows; system keys, Win shortcuts and media keys left alone; every special shortcut and window command; the tables for terminals, browsers, folder windows, the desktop, code editors, JetBrains IDEs and Office; clicks, also long after the last key; excluded programs and a change of program with Alt held; AltGr; lost releases (idle time, modifier auto-repeat, reset, a lock screen that takes the releases); recognition of programs by executable and window class |
 | Modifier taps | Both Alt keys; left Ctrl; ignored right Ctrl and Windows keys; the Windows keys as the conversion key, with their shortcuts; chords; both sides held; AltGr (left Ctrl + right Alt); typing/mouse cancellation; long holds; exact timeout boundary; backwards timestamps; unmatched/wrong release; duplicate press; reset and recovery; repeated gestures |
@@ -21,6 +22,7 @@ Run `scripts\test.cmd` from the repository root. The standalone runner contains 
 
 Run `scripts\check-platform.cmd` in a logged-in desktop session. These checks **post no input, take no focus, switch no layout and do not touch your clipboard or settings**:
 
+- **Settings.** An off-screen Settings window uses a temporary, volatile registry key for the sign-in checkbox. The check verifies the initial default, disabling and re-enabling across launches, removal of the startup entry outside KeyFlip, upgrades with sign-in on and off, and preservation of another copy's entry. The temporary key is removed afterwards.
 - **Synthetic input.** Structure sizes and offsets used with `SendInput` and the keyboard hook; Backspace and Unicode typing events (one pair per UTF-16 unit, including surrogate halves); Ctrl+Insert and Shift+Insert with the extended-key flag; the menu mask key; the loop-prevention tag on every event. Events are constructed and inspected, never sent.
 - **Clipboard.** The real Win32 clipboard code runs in a child process that first moves itself to a new, invisible window station, which has its own clipboard: several formats including a bitmap and a custom binary format, history-exclusion markers, restore and repeated restore, newer-copy protection, empty clipboard, copy-then-stage, a raced copy, disposal, and a 100,000-character round trip. The parent verifies that the desktop clipboard's sequence number did not change.
 - **UI Automation.** Against the check's own off-screen, never-focused edit, multi-line edit and rich edit controls: the word before the caret, trailing spaces, selections, word boundaries (tab, line break, nine spaces, length limit), emoji, selection requests and their confirmation, replacement verification, caret restoration, typed-word probes (match, contradiction, document start, inline completion), and classification of password, read-only and non-text controls.
@@ -149,9 +151,13 @@ The local [editor fixture](../tests/fixtures/editor.html) provides three disposa
 | With Alt held, let a UAC prompt appear and answer it; focus a window that runs as administrator and come back | Alt is Alt in the elevated window; afterwards nothing behaves as if Alt were held |
 | Untick Mac shortcuts with the tray menu | Alt opens menus again at once; Win+arrows snap windows |
 | Pause and resume | The tray icon turns grey and back; gestures stop and resume; Caps Lock is the regular Caps Lock while paused, and with Mac shortcuts on Alt is Alt |
-| Tick Start when I sign in, then sign out and in | One copy starts from the intended path |
-| Run `KeyFlip.exe` twice; use the Settings window that opens; run `KeyFlip.exe --quit` | The second launch opens Settings of the first, and the window works; `--quit` stops the app at once |
-| Open Settings on displays at 100% and 150% scale | Nothing is clipped or misaligned |
+| Open KeyFlip in a new Windows profile and sign out and in | **Start KeyFlip when I sign in to Windows** is checked by default. One copy starts from the intended path in the tray with Settings closed |
+| Clear the checkbox, quit KeyFlip, launch it manually and sign out and in | The box stays clear and KeyFlip does not start |
+| Check the box again, quit and reopen KeyFlip | The box stays checked and the startup entry points to this copy with `--background` |
+| Run `KeyFlip.exe`, minimize Settings, run it again and click Close to tray. Click the tray icon or run `KeyFlip.exe --settings` | Manual launch shows Settings even after the first run. The minimized window is restored. Closing to the tray keeps the same process running and Settings can be reopened |
+| Quit KeyFlip. Run `Start-Process .\dist\KeyFlip.exe -ArgumentList '--background' -WindowStyle Hidden` in PowerShell, then run `KeyFlip.exe --background` again and finally `KeyFlip.exe` | Background launches leave one tray icon and no window. Manual launch opens a visible Settings window in the same process |
+| Run `KeyFlip.exe --quit` with Settings open and with only the tray icon visible | Each time the process exits and the tray icon disappears |
+| Open Settings on displays at 100% and 150% scale, including a short work area | Nothing is clipped or misaligned. On a short display, scroll down to reach the bottom buttons |
 
 If a paste cannot be confirmed, inspect the text before retrying. KeyFlip deliberately avoids a second automatic paste.
 

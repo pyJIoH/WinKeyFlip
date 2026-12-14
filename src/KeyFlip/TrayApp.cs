@@ -25,7 +25,7 @@ namespace KeyFlip
         private int updatePending;
         private bool closing;
 
-        public TrayApp(EventWaitHandle showSettings, EventWaitHandle quit)
+        public TrayApp(EventWaitHandle showSettings, EventWaitHandle quit, bool openSettings)
         {
             // Not SynchronizationContext.Current: by now the menu items above have made
             // the framework install a plain context that would run posted work on
@@ -83,11 +83,7 @@ namespace KeyFlip
                 context.Post(delegate { Quit(); }, null);
             }, null, Timeout.Infinite, false);
 
-            if (!Settings.HasOpened)
-            {
-                Settings.HasOpened = true;
-                ShowSettings();
-            }
+            if (openSettings) ShowSettings();
         }
 
         private void SessionSwitched(object sender, SessionSwitchEventArgs e)
@@ -135,15 +131,12 @@ namespace KeyFlip
         private void ShowSettings()
         {
             if (closing) return;
-            if (settings == null)
+            if (settings == null || settings.IsDisposed)
             {
-                settings = new SettingsForm(engine, Quit);
+                settings = new SettingsForm(engine, Quit, Settings.Startup);
                 settings.FormClosed += delegate { settings = null; };
-                settings.Show();
             }
-            if (settings.WindowState == FormWindowState.Minimized) settings.WindowState = FormWindowState.Normal;
-            settings.Activate();
-            Native.SetForegroundWindow(settings.Handle);
+            settings.ShowSettings();
         }
 
         private void Quit()

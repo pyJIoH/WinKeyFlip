@@ -33,10 +33,13 @@ scripts\build.cmd
 The app is written to `dist\KeyFlip.exe`: one file, with its icon and manifest inside. The scripts use the C# compiler that is part of Windows (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`); no Visual Studio or .NET SDK is involved. Build output is ignored by Git.
 
 1. Copy `dist\KeyFlip.exe` to a stable place, for example `%LOCALAPPDATA%\Programs\KeyFlip\`.
-2. Run it. A keycap icon with «Я» appears in the notification area, and Settings opens on the first launch. Later, click the icon or run `KeyFlip.exe` again to open Settings.
-3. Choose the English and Russian layouts if you have more than one of either. Tick **Start when I sign in** if desired, and untick **Caps Lock only switches the layout** if you want Caps Lock to stay as it is. On a keyboard that is shared with a Mac, choose **Win** under **Convert layout with a tap of** (see [Win instead of Alt](#usage-and-behavior)), and consider **Mac shortcuts** (see [Mac shortcuts](#mac-shortcuts)).
+2. Run `KeyFlip.exe` to open **KeyFlip Settings**. A keycap icon with «Я» appears in the notification area. Closing the window keeps KeyFlip running. Click the icon or run the app again to reopen the same window. Use **Quit KeyFlip** to stop the app.
+3. KeyFlip starts in the tray at sign-in by default on a new installation. To turn this off, clear **Start KeyFlip when I sign in to Windows** at the top of Settings. The change takes effect immediately for your account and survives restarts. Upgrading keeps your previous choice.
+4. Choose the English and Russian layouts if you have more than one of either. Untick **Caps Lock only switches the layout** if you want Caps Lock to stay as it is. On a keyboard that is shared with a Mac, choose **Win** under **Convert layout with a tap of** (see [Win instead of Alt](#usage-and-behavior)), and consider **Mac shortcuts** (see [Mac shortcuts](#mac-shortcuts)).
 
-To update, quit KeyFlip (tray menu, or `KeyFlip.exe --quit`) and replace the file. If you move the file, tick **Start when I sign in** again from the new location.
+To update, quit KeyFlip (tray menu, or `KeyFlip.exe --quit`) and replace the file. If you move the file, enable start at sign-in again from the new location.
+
+For shortcuts and scripts, `KeyFlip.exe --settings` opens Settings and `KeyFlip.exe --background` starts in the tray. A background launch leaves an already running copy alone.
 
 The executable is not signed. Windows SmartScreen or an antivirus product may ask for confirmation the first time, as for any unsigned program that listens to the keyboard.
 
@@ -142,6 +145,8 @@ Virtual machines and remote desktops send keys to another system with its own la
 ## Privacy
 
 KeyFlip works offline. It does not write typed text to disk, keep a history, or send anything over the network. It reads editor text only when an action is requested.
+
+On first launch, KeyFlip saves its executable path and the `--background` option in your Windows account's startup list. Clearing the checkbox removes this entry. A local setting records that the default has already been applied so opening KeyFlip again leaves your choice alone.
 
 To retype a word, KeyFlip keeps only the current word (at most 256 characters) and the spaces after it in memory. It is cleared by clicks, navigation keys, shortcuts, Enter, Tab and window switches, and replaced when the next word starts.
 

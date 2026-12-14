@@ -114,6 +114,7 @@ namespace KeyFlip.Tests
         private static int RunCore()
         {
             List<Scenario> scenarios = new List<Scenario>();
+            LaunchCommandTests.Add(scenarios);
             TapDetectorTests.Add(scenarios);
             CapsLockGestureTests.Add(scenarios);
             MacShortcutsTests.Add(scenarios);

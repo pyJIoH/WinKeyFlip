@@ -72,6 +72,7 @@ namespace KeyFlip
 
         public const int WM_SYSCOMMAND = 0x0112;
         public const int SC_MINIMIZE = 0xF020;
+        public const int SW_RESTORE = 9;
         public const int WS_MINIMIZEBOX = 0x00020000;
         public const uint GA_ROOTOWNER = 3;
         public const uint SWP_NOSIZE = 0x0001;

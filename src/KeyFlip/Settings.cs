@@ -5,13 +5,12 @@ using Microsoft.Win32;
 
 namespace KeyFlip
 {
-    /// Stored state: the two layout choices, the conversion key, the Caps Lock choice
-    /// and a first-run flag, in the registry.
+    /// Layout and shortcut choices in the current user's registry.
     internal static class Settings
     {
         private const string KeyPath = @"Software\KeyFlip";
-        private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunValue = "KeyFlip";
+        public static readonly StartupRegistration Startup = new StartupRegistration(
+            KeyPath, @"Software\Microsoft\Windows\CurrentVersion\Run", Application.ExecutablePath);
 
         public static string Get(string name)
         {
@@ -43,12 +42,6 @@ namespace KeyFlip
             }
         }
 
-        public static bool HasOpened
-        {
-            get { return Get("HasOpened") == "1"; }
-            set { Set("HasOpened", value ? "1" : "0"); }
-        }
-
         /// The key whose lone tap converts the layout. Alt unless Win was chosen.
         public static LayoutTapKey LayoutTapKey
         {
@@ -77,39 +70,69 @@ namespace KeyFlip
             get { return Get("ProgramsWithoutMacShortcuts") ?? ""; }
             set { Set("ProgramsWithoutMacShortcuts", value ?? ""); }
         }
+    }
 
-        private static string RunCommand
+    /// A single per-user Run value. Checks use a separate, temporary key.
+    internal sealed class StartupRegistration
+    {
+        private const string RunValue = "KeyFlip";
+        private const string Initialized = "StartupInitialized";
+        private readonly string settingsPath;
+        private readonly string runPath;
+        private readonly string executable;
+
+        public StartupRegistration(string settingsPath, string runPath, string executable)
         {
-            get { return "\"" + Application.ExecutablePath + "\""; }
+            this.settingsPath = settingsPath;
+            this.runPath = runPath;
+            this.executable = executable;
         }
 
-        /// Whether this copy of KeyFlip starts when the user signs in.
-        public static bool LaunchAtLogin
+        public bool Enabled
         {
             get
             {
-                try
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(runPath))
                 {
-                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunPath))
-                    {
-                        string value = key == null ? null : key.GetValue(RunValue) as string;
-                        return string.Equals(value, RunCommand, StringComparison.OrdinalIgnoreCase);
-                    }
+                    return key != null && LaunchCommand.IsRegistered(key.GetValue(RunValue) as string, executable);
                 }
-                catch (Exception)
+            }
+            set
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(runPath))
                 {
-                    return false;
+                    if (key == null) throw new InvalidOperationException("The startup list is not available.");
+                    if (value) key.SetValue(RunValue, LaunchCommand.AtLogin(executable), RegistryValueKind.String);
+                    else if (LaunchCommand.IsRegistered(key.GetValue(RunValue) as string, executable))
+                        key.DeleteValue(RunValue, false);
                 }
             }
         }
 
-        public static void SetLaunchAtLogin(bool enabled)
+        /// After the first launch, the Run entry itself is authoritative.
+        /// Removing it in Settings or in Windows must keep sign-in off.
+        public void Initialize()
         {
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunPath))
+            try
             {
-                if (key == null) throw new InvalidOperationException("The startup list is not available.");
-                if (enabled) key.SetValue(RunValue, RunCommand, RegistryValueKind.String);
-                else key.DeleteValue(RunValue, false);
+                using (RegistryKey settings = Registry.CurrentUser.CreateSubKey(settingsPath))
+                {
+                    if (settings == null || settings.GetValue(Initialized) != null) return;
+                    bool previouslyOpened = settings.GetValue("HasOpened") as string == "1";
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(runPath))
+                    {
+                        if (key == null) return;
+                        object value = key.GetValue(RunValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                        string command = value == null ? null : value.ToString();
+                        if (LaunchCommand.ShouldRegister(command, executable, previouslyOpened))
+                            key.SetValue(RunValue, LaunchCommand.AtLogin(executable), RegistryValueKind.String);
+                    }
+                    settings.SetValue(Initialized, "1", RegistryValueKind.String);
+                }
+            }
+            catch (Exception)
+            {
+                // A read-only startup list must not prevent KeyFlip from opening.
             }
         }
     }

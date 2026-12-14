@@ -257,6 +257,9 @@ The Mac shortcuts have exclusions of their own: section 14.
 ## 7. Privacy
 
 - No network access. Nothing typed is written to disk or kept as history.
+- The sign-in entry stores only the executable path and `--background` in
+  the user's Windows startup list. KeyFlip records once per account that
+  it has initialized this option.
 - Windows delivers every key press to a low-level keyboard hook, including in
   password fields that KeyFlip cannot recognize (for example a console password
   prompt). Such characters can sit in the in-memory word buffer until the next
@@ -284,18 +287,33 @@ The Mac shortcuts have exclusions of their own: section 14.
   English and Russian layout pickers with Refresh and a link to Windows language
   settings, the conversion key (Alt or Win), "Caps Lock only switches the
   layout", "Mac shortcuts" with the programs to leave alone,
-  "Start when I sign in", a
+  "Start KeyFlip when I sign in to Windows" at the top of the window, a
   "Test conversion" group (pick a window,
   then run either action in it through the normal pipeline), the last detected
-  gesture, the active layout, the status line, Pause/Resume and Quit.
-- Settings opens on first launch. Launching a second copy opens the Settings
-  window of the running one and exits.
+  gesture, the active layout, the status line, Pause/Resume, Quit KeyFlip and
+  Close to tray. On short displays the window scrolls.
+- Running `KeyFlip.exe` or `KeyFlip.exe --settings` opens **KeyFlip Settings**.
+  A second launch asks the existing instance to show or restore its one
+  window, even during startup. Closing it with X, Esc or Close to tray leaves
+  the engine and tray icon running.
+- `KeyFlip.exe --background` starts in the tray with Settings closed. If
+  KeyFlip is already running, the command leaves it as it is.
 - Failures play the system default sound and set the status line.
 - Stored state (`HKCU\Software\KeyFlip`): the two layout ids, the conversion
   key, the Caps Lock choice, the Mac shortcuts choice (`MacShortcuts`, on only
-  when `1`) with its excluded programs (`ProgramsWithoutMacShortcuts`), and a
-  first-run flag. "Start when I sign in" is a value under
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Pause is not persisted.
+  when `1`) with its excluded programs (`ProgramsWithoutMacShortcuts`).
+  Pause is not persisted.
+- Start at sign-in is on by default for new users. The first launch writes
+  `"<executable path>" --background` to the `KeyFlip` string value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` if the value is absent.
+  On upgrade, the old `HasOpened` flag preserves a missing entry as off.
+  An older quoted path for this same executable gains `--background`.
+  Initialization leaves other commands alone.
+- `StartupInitialized` under `HKCU\Software\KeyFlip` marks this one-time
+  setup as complete. Subsequent launches respect the Run value, including
+  its removal. Checking the box writes the command immediately. Clearing
+  it removes this copy's entry. Errors appear beside the checkbox.
+  Diagnostics, quit and second launches skip initialization.
 - `KeyFlip.exe --diagnose` prints the version, elevation, the candidate
   layouts and the active layout as JSON. It prints no editor text.
 - `KeyFlip.exe --quit` asks the running copy to exit.
@@ -307,6 +325,7 @@ executable owns platform integration and the UI.
 
 | Component | Responsibility |
 | --- | --- |
+| `Core/LaunchCommand.cs` | Launch modes, sign-in command and recognition of older entries |
 | `Core/TapDetector.cs` | Modifier press/release state machine; cancellation and timing |
 | `Core/CapsLockGesture.cs` | Caps Lock as the layout switch: press, auto-repeat, long press, lost release |
 | `Core/MacShortcuts.cs` | The table of Mac shortcuts: what a key with Command and Option held becomes, per kind of program |
@@ -329,7 +348,7 @@ executable owns platform integration and the UI.
 | `Settings.cs` | Registry-backed settings and start at sign-in |
 | `Native.cs` | Win32 declarations |
 | `AppIcon.cs` | The keycap icon, drawn at any size; also used by the build to write the `.ico` |
-| `TrayApp.cs`, `SettingsForm.cs`, `Program.cs` | Tray icon, settings window, lifecycle, `--diagnose`, `--quit` |
+| `TrayApp.cs`, `SettingsForm.cs`, `Program.cs` | Tray icon, settings window, single-instance launch and control commands |
 
 Threads:
 
@@ -368,7 +387,7 @@ compares it with the value it started with.
 | Empty stand-in editors | Not handled | Selection gesture enables the copy strategy |
 | Case expansion | Full Unicode | Simple mapping plus a short expansion table |
 | Settings store | UserDefaults | Registry |
-| Launch at login | SMAppService | `Run` registry value |
+| Launch at login | SMAppService | Enabled by default for new users via a per-user `Run` value with `--background`. A manual launch opens Settings. |
 | Caps Lock | A macOS setting: a tap switches the input source, a long press is Caps Lock | The same, done by KeyFlip (optional). The layout switches at the press, not at the release, and is put back after a long press |
 | Mac shortcuts | The system's own; the app has nothing to do | An optional layer that rewrites keys (section 14). The Windows app has no counterpart setting to keep in step with |
 
@@ -384,7 +403,8 @@ compares it with the value it started with.
 - `scripts\check-platform.cmd [--with-layouts]` → desktop checks that post no
   input and do not touch the user's clipboard: synthetic event construction,
   the real clipboard implementation inside a private window station, UI
-  Automation range logic against its own unfocused edit controls, and (with the
+  Automation range logic against its own unfocused edit controls, the Settings
+  checkbox using a temporary registry key, and (with the
   flag) conversion with the installed layouts.
 - `scripts\test.cmd --e2e` → optional end-to-end check in its own window:
   classic edit controls, a rich edit control, a password field, and a control

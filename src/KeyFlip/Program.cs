@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using KeyFlip.Core;
 
 namespace KeyFlip
 {
@@ -18,26 +19,20 @@ namespace KeyFlip
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args.Length > 0 && args[0] == "--diagnose") return Diagnose();
-            bool quit = args.Length > 0 && args[0] == "--quit";
+            LaunchMode mode = LaunchCommand.Parse(args);
+            if (mode == LaunchMode.Diagnose) return Diagnose();
 
+            // Publish both signals before the mutex. A manual launch during
+            // sign-in can then leave a request even before the UI thread is ready.
             bool first;
+            using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsName))
+            using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName))
             using (Mutex instance = new Mutex(true, InstanceName, out first))
             {
-                if (!first || quit)
+                if (!first || mode == LaunchMode.Quit)
                 {
-                    // Ask the running copy to quit, or to show its settings window.
-                    try
-                    {
-                        using (EventWaitHandle signal = EventWaitHandle.OpenExisting(quit ? QuitName : ShowSettingsName))
-                        {
-                            signal.Set();
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // No running copy, or it is just starting or stopping.
-                    }
+                    if (!first && mode == LaunchMode.Quit) stop.Set();
+                    if (mode == LaunchMode.Settings) show.Set();
                     return 0;
                 }
                 Application.EnableVisualStyles();
@@ -47,9 +42,8 @@ namespace KeyFlip
                 {
                     MessageBox.Show(e.Exception.Message, "KeyFlip", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 };
-                using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsName))
-                using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName))
-                using (TrayApp app = new TrayApp(show, stop))
+                Settings.Startup.Initialize();
+                using (TrayApp app = new TrayApp(show, stop, mode == LaunchMode.Settings))
                 {
                     Application.Run(app);
                 }

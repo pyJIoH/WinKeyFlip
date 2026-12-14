@@ -27,13 +27,13 @@ namespace KeyFlip
 
         private readonly Engine engine;
         private readonly Action quit;
+        private readonly StartupRegistration startup;
         private readonly float scale;
         private readonly List<Control> blocks = new List<Control>();
         private readonly List<int> gaps = new List<int>();
         private readonly Label badge = new Label();
         private readonly Label layoutKeycap = new Label();
         private readonly Label layoutTitle = new Label();
-        private readonly Label description;
         private readonly RadioButton altKey = new RadioButton();
         private readonly RadioButton winKey = new RadioButton();
         private readonly ComboBox english = new ComboBox();
@@ -45,6 +45,7 @@ namespace KeyFlip
         private readonly TextBox macExcluded = new TextBox();
         private readonly ToolTip tips = new ToolTip();
         private readonly CheckBox launchAtLogin = new CheckBox();
+        private readonly Label startupHint = new Label();
         private readonly ComboBox testWindow = new ComboBox();
         private readonly Label currentLayout = new Label();
         private readonly Label shortcutStatus = new Label();
@@ -56,15 +57,16 @@ namespace KeyFlip
         /// For checks that draw the window without taking the focus.
         internal bool ShowInactive { get; set; }
 
-        public SettingsForm(Engine engine, Action quit)
+        public SettingsForm(Engine engine, Action quit, StartupRegistration startup)
         {
             this.engine = engine;
             this.quit = quit;
+            this.startup = startup;
 
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
             Font = SystemFonts.MessageBoxFont;
-            Text = "KeyFlip";
+            Text = "KeyFlip Settings";
             Icon = AppIcon.Create(32, true);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -74,10 +76,9 @@ namespace KeyFlip
             using (Graphics graphics = CreateGraphics()) scale = graphics.DpiX / 96F;
 
             Add(Header(), 12);
-            Add(Gestures(), 12);
-            description = Paragraph(DescriptionText());
-            Add(description, 14);
-            Add(LayoutsGroup(), 12);
+            Add(StartupPanel(), 16);
+            Add(Gestures(), 6);
+            Add(Paragraph("Tap a key alone to change the selection or the word before the cursor."), 12);
             Add(TapKeyRow(), 6);
             capsLock.Text = "Caps Lock only switches the layout (hold it for the regular Caps Lock)";
             capsLock.AutoSize = true;
@@ -88,11 +89,8 @@ namespace KeyFlip
             macShortcuts.UseMnemonic = false;
             macShortcuts.CheckedChanged += MacShortcutsChanged;
             Add(macShortcuts, 3);
-            Add(MacExcludedRow(), 8);
-            launchAtLogin.Text = "Start when I sign in";
-            launchAtLogin.AutoSize = true;
-            launchAtLogin.CheckedChanged += LaunchAtLoginChanged;
-            Add(launchAtLogin, 12);
+            Add(MacExcludedRow(), 12);
+            Add(LayoutsGroup(), 10);
             Add(TestGroup(), 12);
             status.AutoSize = false;
             status.Size = new Size(S(ContentWidth), S(50));
@@ -114,10 +112,21 @@ namespace KeyFlip
             macShortcuts.Checked = engine.MacShortcuts;
             macExcluded.Text = Settings.ProgramsWithoutMacShortcuts;
             macExcluded.Enabled = macShortcuts.Checked;
-            launchAtLogin.Checked = Settings.LaunchAtLogin;
             updating = false;
+            RefreshStartup();
             UpdateState();
             Arrange();
+        }
+
+        public void ShowSettings()
+        {
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            // A launcher can request SW_HIDE for the first native ShowWindow.
+            // WinForms can then report Visible while the actual window is hidden.
+            if (!Native.IsWindowVisible(Handle)) Native.ShowWindow(Handle, Native.SW_RESTORE);
+            Activate();
+            Native.SetForegroundWindow(Handle);
         }
 
         protected override bool ShowWithoutActivation
@@ -143,13 +152,19 @@ namespace KeyFlip
         /// Stacks the blocks from top to bottom and sizes the window around them.
         private void Arrange()
         {
+            AutoScrollPosition = Point.Empty;
             int y = S(18);
             for (int i = 0; i < blocks.Count; i++)
             {
                 blocks[i].Location = new Point(S(SideMargin), y);
                 y += blocks[i].Height + S(gaps[i]);
             }
-            ClientSize = new Size(S(ContentWidth + 2 * SideMargin), y + S(18));
+            int height = y + S(18);
+            int available = Screen.FromControl(this).WorkingArea.Height - (Height - ClientSize.Height);
+            AutoScroll = height > available;
+            AutoScrollMinSize = AutoScroll ? new Size(0, height) : Size.Empty;
+            int width = S(ContentWidth + 2 * SideMargin) + (AutoScroll ? SystemInformation.VerticalScrollBarWidth : 0);
+            ClientSize = new Size(width, Math.Min(height, available));
         }
 
         private Label Paragraph(string text)
@@ -204,7 +219,7 @@ namespace KeyFlip
             picture.Bounds = new Rectangle(0, S(4), S(44), S(44));
             panel.Controls.Add(picture);
             panel.Controls.Add(Caption("KeyFlip", 54, 0, new Font(Font.FontFamily, 16F, FontStyle.Bold), SystemColors.ControlText));
-            panel.Controls.Add(Caption("Two taps. The text you meant to type.", 57, 31, null, secondary));
+            panel.Controls.Add(Caption("Closing this window keeps KeyFlip running in the tray.", 55, 31, null, secondary));
 
             badge.AutoSize = false;
             badge.Bounds = new Rectangle(S(ContentWidth - 76), S(12), S(76), S(24));
@@ -214,56 +229,62 @@ namespace KeyFlip
             return panel;
         }
 
+        private Control StartupPanel()
+        {
+            Panel panel = new Panel();
+            panel.Size = new Size(S(ContentWidth), S(60));
+            panel.BackColor = Color.FromArgb(239, 245, 255);
+            launchAtLogin.Name = "launchAtLogin";
+            launchAtLogin.Text = "Start KeyFlip when I sign in to Windows";
+            launchAtLogin.Font = new Font(Font, FontStyle.Bold);
+            launchAtLogin.AutoSize = true;
+            launchAtLogin.Location = new Point(S(14), S(9));
+            launchAtLogin.CheckedChanged += LaunchAtLoginChanged;
+            panel.Controls.Add(launchAtLogin);
+            startupHint.Bounds = new Rectangle(S(32), S(32), S(ContentWidth - 46), S(22));
+            startupHint.AutoEllipsis = true;
+            startupHint.UseMnemonic = false;
+            panel.Controls.Add(startupHint);
+            return panel;
+        }
+
         private Control Gestures()
         {
-            GroupBox group = Group(new GroupBox(), "", 134);
+            Panel group = new Panel();
+            group.Size = new Size(S(ContentWidth), S(44));
             Font bold = new Font(Font, FontStyle.Bold);
             Font mono = new Font("Consolas", 9.5F);
-            AddGesture(group, 20, layoutKeycap, layoutTitle, "ghbdtn  ↔  привет", bold, mono);
-            Label line = new Label();
-            line.AutoSize = false;
-            line.BackColor = Color.FromArgb(224, 224, 228);
-            line.Bounds = new Rectangle(S(14), S(70), S(ContentWidth - 28), Math.Max(1, S(1)));
-            group.Controls.Add(line);
+            AddGesture(group, 0, layoutKeycap, layoutTitle, "ghbdtn  \x2194  привет", bold, mono);
             Label controlKeycap = new Label();
             controlKeycap.Text = "Ctrl";
             Label controlTitle = new Label();
-            controlTitle.Text = "Left Ctrl · Invert letter case";
-            AddGesture(group, 81, controlKeycap, controlTitle, "Hello  ↔  hELLO", bold, mono);
+            controlTitle.Text = "Left Ctrl · Invert case";
+            AddGesture(group, 260, controlKeycap, controlTitle, "Hello  \x2194  hELLO", bold, mono);
             return group;
         }
 
-        private void AddGesture(GroupBox group, int y, Label keycap, Label title, string example, Font bold, Font mono)
+        private void AddGesture(Panel group, int x, Label keycap, Label title, string example, Font bold, Font mono)
         {
             keycap.AutoSize = false;
-            keycap.Bounds = new Rectangle(S(14), S(y), S(54), S(40));
+            keycap.Bounds = new Rectangle(S(x), S(2), S(54), S(40));
             keycap.TextAlign = ContentAlignment.MiddleCenter;
             keycap.BackColor = Color.FromArgb(238, 239, 243);
             keycap.Font = new Font(Font.FontFamily, 10F, FontStyle.Bold);
             group.Controls.Add(keycap);
-            title.Location = new Point(S(82), S(y + 1));
+            title.Location = new Point(S(x + 64), S(2));
             title.AutoSize = true;
             title.Font = bold;
             title.UseMnemonic = false;
             group.Controls.Add(title);
-            group.Controls.Add(Caption(example, 82, y + 21, mono, secondary));
+            group.Controls.Add(Caption(example, x + 64, 23, mono, secondary));
         }
 
-        private string DescriptionText()
-        {
-            return "Tap either " + engine.LayoutKeyName + " key alone to convert layout, or left Ctrl alone to invert case. "
-                + "Selected text takes priority; otherwise KeyFlip changes the word before the cursor. "
-                + "Normal keyboard shortcuts keep working.";
-        }
-
-        /// The gesture panel and the description name the key that converts the layout.
         private void UpdateKeyTexts()
         {
             string key = engine.LayoutKeyName;
             if (layoutKeycap.Text == key) return;
             layoutKeycap.Text = key;
-            layoutTitle.Text = key + " · Change keyboard layout";
-            description.Text = DescriptionText();
+            layoutTitle.Text = key + " · Convert layout";
         }
 
         /// The choice between Alt and the Windows key for the layout gesture.
@@ -371,12 +392,13 @@ namespace KeyFlip
         {
             Panel panel = new Panel();
             panel.Size = new Size(S(ContentWidth), S(30));
-            panel.Controls.Add(Caption("Works offline. Typed text is never saved.", 0, 7, null, secondary));
-            pause.Bounds = new Rectangle(S(ContentWidth - 176), S(1), S(84), S(27));
+            panel.Controls.Add(Caption("Works offline. No typing history.", 0, 7, null, secondary));
+            pause.Bounds = new Rectangle(S(ContentWidth - 270), S(1), S(74), S(27));
             pause.UseVisualStyleBackColor = true;
             pause.Click += delegate { engine.ToggleEnabled(); };
             panel.Controls.Add(pause);
-            panel.Controls.Add(Push("Quit", ContentWidth - 84, 1, 84, delegate { quit(); }));
+            panel.Controls.Add(Push("Quit KeyFlip", ContentWidth - 188, 1, 90, delegate { quit(); }));
+            panel.Controls.Add(Push("Close to tray", ContentWidth - 90, 1, 90, delegate { Close(); }));
             return panel;
         }
 
@@ -466,20 +488,49 @@ namespace KeyFlip
             base.OnFormClosing(e);
         }
 
+        private void RefreshStartup()
+        {
+            updating = true;
+            try
+            {
+                launchAtLogin.Checked = startup.Enabled;
+                launchAtLogin.Enabled = true;
+                startupHint.ForeColor = secondary;
+                startupHint.Text = launchAtLogin.Checked
+                    ? "KeyFlip will start in the tray without opening this window."
+                    : "Open KeyFlip manually after signing in, or enable it here to start in the tray.";
+            }
+            catch (Exception error)
+            {
+                launchAtLogin.Enabled = false;
+                StartupError(error);
+            }
+            finally
+            {
+                updating = false;
+            }
+        }
+
+        private void StartupError(Exception error)
+        {
+            startupHint.ForeColor = Color.FromArgb(162, 55, 24);
+            startupHint.Text = "Windows startup settings unavailable. " + error.Message;
+        }
+
         private void LaunchAtLoginChanged(object sender, EventArgs e)
         {
             if (updating) return;
             try
             {
-                Settings.SetLaunchAtLogin(launchAtLogin.Checked);
+                startup.Enabled = launchAtLogin.Checked;
             }
             catch (Exception error)
             {
-                status.Text = "Start when I sign in: " + error.Message;
+                RefreshStartup();
+                StartupError(error);
+                return;
             }
-            updating = true;
-            launchAtLogin.Checked = Settings.LaunchAtLogin;
-            updating = false;
+            RefreshStartup();
         }
 
         private string LastActiveText()
